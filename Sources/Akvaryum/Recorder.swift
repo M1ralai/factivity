@@ -12,6 +12,9 @@ final class Recorder {
     private let view: SKView, scene: AquariumScene, fishing: FishingController
     private let folder: URL
     private var count = 0
+    /// Çizim ve PNG yazımı ana döngüyü bekletmesin, yoksa video hızlanmış çıkar.
+    private let work = DispatchQueue(label: "akvaryum.recorder", qos: .userInitiated, attributes: .concurrent)
+    private var times: [TimeInterval] = []
     private var card: (view: NSView, image: NSImage)?
 
     static func runIfAsked(view: SKView, scene: AquariumScene, fishing: FishingController) {
@@ -53,7 +56,7 @@ final class Recorder {
             let total = Int((to - from) * fps)
             Timer.scheduledTimer(withTimeInterval: 1 / fps, repeats: true) { t in
                 self.save()
-                if self.count >= total { t.invalidate(); NSApp.terminate(nil) }
+                if self.count >= total { t.invalidate(); self.finish() }
             }
         }
     }
@@ -61,12 +64,26 @@ final class Recorder {
     /// SpriteKit arada bir boş doku döndürüyor; kare gelene dek birkaç kez dene.
     private func still(_ tries: Int = 20) {
         save()
-        if count > 0 || tries == 0 { NSApp.terminate(nil) } else { after(0.2) { [self] in still(tries - 1) } }
+        if count > 0 || tries == 0 { finish() } else { after(0.2) { [self] in still(tries - 1) } }
+    }
+
+    private func finish() {
+        work.sync(flags: .barrier) {}
+        if let a = times.first, let b = times.last, b > a { print(String(format: "%.2f", Double(times.count - 1) / (b - a))) }  // gerçek kare hızı
+        NSApp.terminate(nil)
     }
 
     private func save() {
         guard let tank = view.texture(from: scene)?.cgImage() else { return }
-        let w = scene.size.width, h = scene.size.height, side = 48.0, top = 128.0
+        let size = scene.size, card = currentCard()
+        let file = folder.appendingPathComponent(String(format: "%04d.png", count))
+        count += 1
+        times.append(ProcessInfo.processInfo.systemUptime)
+        work.async { Self.write(tank, size: size, card: card, to: file) }
+    }
+
+    private static func write(_ tank: CGImage, size: CGSize, card: (NSImage, CGPoint)?, to file: URL) {
+        let w = size.width, h = size.height, side = 48.0, top = 128.0
         let px = 2.0, full = CGSize(width: w + side * 2, height: h + side + top)
         let image = Art.draw(width: Int(full.width * px), height: Int(full.height * px)) { c in
             c.scaleBy(x: px, y: px)
@@ -82,24 +99,25 @@ final class Recorder {
             shape.addClip()
             c.draw(tank, in: frame)
             c.restoreGState()
-            drawCard(c, origin: frame.origin, canvas: full)
+            if let card { drawCard(c, card.0, hook: card.1, origin: frame.origin, canvas: full) }
         }
-        let name = String(format: "%04d.png", count)
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name))
-        count += 1
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)
     }
 
     /// Açık onay kutusunu, gerçek görünümünden alıp oltanın üstüne yerleştirir.
-    private func drawCard(_ c: CGContext, origin: CGPoint, canvas: CGSize) {
-        guard let v = fishing.openCard, let hook = scene.tank.hook else { card = nil; return }
+    private func currentCard() -> (NSImage, CGPoint)? {
+        guard let v = fishing.openCard, let hook = scene.tank.hook else { card = nil; return nil }
         if card?.view !== v, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
             v.appearance = NSAppearance(named: .darkAqua)
             v.cacheDisplay(in: v.bounds, to: rep)
             let i = NSImage(size: v.bounds.size); i.addRepresentation(rep)
             card = (v, i)
         }
-        guard let image = card?.image else { return }
-        let tip = CGPoint(x: origin.x + hook.position.x, y: origin.y + hook.position.y + 8)
+        return card.map { ($0.image, CGPoint(x: hook.position.x, y: hook.position.y)) }
+    }
+
+    private static func drawCard(_ c: CGContext, _ image: NSImage, hook: CGPoint, origin: CGPoint, canvas: CGSize) {
+        let tip = CGPoint(x: origin.x + hook.x, y: origin.y + hook.y + 8)
         let x = min(max(tip.x - image.size.width / 2, 10), canvas.width - image.size.width - 10)
         let box = CGRect(x: x, y: tip.y + 10, width: image.size.width, height: image.size.height)
         let p = NSBezierPath(roundedRect: box, xRadius: 11, yRadius: 11)
