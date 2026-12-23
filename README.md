@@ -9,7 +9,7 @@ Fast fish are using your CPU. Big fish are using your memory. The orange school 
 *The recording uses demo mode, so these are made-up programs.*
 
 > [!NOTE]
-> **This project is finished and not maintained.** There will be no updates, fixes or support, and issues and pull requests will not be reviewed. You are welcome to look around and learn from it.
+> **This project is finished and not maintained.** There will be no updates, fixes or support, and issues and pull requests will not be reviewed. You are welcome to fork it and do what you like with it.
 
 ## Install
 
@@ -137,6 +137,8 @@ The simulation runs without a screen, and every fishing safety rule has a test. 
 
 `./scripts/media.sh` rebuilds the images on this page from demo mode. It needs `ffmpeg`.
 
-## Credits
+## License and credits
+
+The code is under the [MIT License](LICENSE).
 
 Fish, plants, rocks and bubbles are from [Kenney's Fish Pack](https://opengameart.org/content/fish-pack-0), released under CC0.
